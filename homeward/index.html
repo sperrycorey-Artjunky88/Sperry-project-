@@ -101,7 +101,13 @@ function initMap(){
   if(!window.maplibregl){toast('Map did not load. Check your signal.');return}
   map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-94.7,38.97],zoom:10,pitch:50,attributionControl:{compact:true}});
   map.on('dragstart',()=>follow=false);
-  map.on('load',drawRoute);
+  map.on('load',()=>{brightenBuildings();drawRoute()});
+}
+function brightenBuildings(){
+  map.getStyle().layers.filter(l=>l['source-layer']==='building').forEach(l=>{
+    if(l.type==='fill'){map.setPaintProperty(l.id,'fill-color','#34415c');map.setPaintProperty(l.id,'fill-outline-color','#8ea6d6');map.setPaintProperty(l.id,'fill-opacity',1)}
+    if(l.type==='fill-extrusion'){map.setPaintProperty(l.id,'fill-extrusion-color','#34415c');map.setPaintProperty(l.id,'fill-extrusion-opacity',0.9)}
+  });
 }
 function drawRoute(){
   if(!map||!route||!map.isStyleLoaded())return;
