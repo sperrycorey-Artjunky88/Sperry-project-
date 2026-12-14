@@ -40,6 +40,23 @@ label input{width:22px;height:22px;accent-color:var(--warn)}
 .num input{width:100%;margin-top:4px;color:var(--txt)}
 .me{width:22px;height:22px;border-radius:50%;background:var(--go);border:4px solid #fff;box-shadow:0 0 0 10px #3df0a833}
 #toast{position:fixed;left:20px;right:20px;top:45%;text-align:center;padding:14px;z-index:9;display:none}
+#bar,#back{display:none}
+#bar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);right:calc(env(safe-area-inset-right) + 10px);bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:5;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-radius:18px;background:var(--card);font-size:19px}
+body.nav:not(.menu) #bar{display:flex}
+body.nav:not(.menu) #sheet{display:none}
+body.nav:not(.menu) #side,body.nav #chips{display:none!important}
+body.nav.menu #back{display:block;width:100%;margin-bottom:8px}
+body.nav #turn{padding:10px 16px}
+body.nav #dist{font-size:32px}
+body.nav #say{font-size:18px}
+@media (orientation:landscape) and (max-height:540px){
+  #top{left:calc(env(safe-area-inset-left) + 10px);right:auto;width:290px}
+  #chips{position:fixed;right:calc(env(safe-area-inset-right) + 10px);top:10px}
+  #sheet{right:auto;width:350px;top:0;max-height:none;border-radius:0 22px 22px 0;padding-left:calc(env(safe-area-inset-left) + 12px)}
+  #side{display:flex!important;flex-direction:row;bottom:10px!important;right:calc(env(safe-area-inset-right) + 10px)}
+  #bar{right:auto;width:290px}
+  body.nav.menu #top{display:none}
+}
 </style></head><body>
 <div id="map"></div>
 <div id="top">
@@ -55,7 +72,9 @@ label input{width:22px;height:22px;accent-color:var(--warn)}
   <button id="me" aria-label="Follow me">◎</button>
   <button id="music" aria-label="Open Spotify">🎵</button>
 </div>
+<button id="bar" aria-label="Open menu"><span id="eta"></span><span>☰</span></button>
 <div id="sheet" class="card">
+  <button id="back">Back to map</button>
   <div class="row"><input id="q" placeholder="Where to? Address or place"><button id="find" class="go">Go</button></div>
   <div id="trip" class="item" style="display:none"></div>
   <div class="row" id="tabs">
@@ -109,6 +128,10 @@ function brightenBuildings(){
     if(l.type==='fill-extrusion'){map.setPaintProperty(l.id,'fill-extrusion-color','#34415c');map.setPaintProperty(l.id,'fill-extrusion-opacity',0.9)}
   });
 }
+function camPad(){
+  if(innerWidth>innerHeight&&innerHeight<=540)return{top:30,bottom:20,left:route?300:350,right:0};
+  return route?{top:130,bottom:80,left:0,right:0}:{top:120,bottom:180,left:0,right:0}
+}
 function drawRoute(){
   if(!map||!route||!map.isStyleLoaded())return;
   const data={type:'Feature',properties:{},geometry:route.geometry};
@@ -123,7 +146,7 @@ function onPos(p){
   if(map){
     if(!marker){const el=document.createElement('div');el.className='me';marker=new maplibregl.Marker({element:el}).setLngLat(pos).addTo(map)}
     marker.setLngLat(pos);
-    if(follow){const o={center:pos,zoom:route?16:14,padding:{top:120,bottom:180,left:0,right:0}};if(p.coords.heading!=null&&p.coords.speed>2)o.bearing=p.coords.heading;map.easeTo(o)}
+    if(follow){const o={center:pos,zoom:route?16:14,padding:camPad()};if(p.coords.heading!=null&&p.coords.speed>2)o.bearing=p.coords.heading;map.easeTo(o)}
   }
   if(first||Date.now()-lastWx>6e5)weather();
   if(first||Date.now()-lastHome>3e5)homeTime();
@@ -160,6 +183,7 @@ async function goTo(d,quiet){
   try{
     const r=await osrm(pos,d.ll);if(!r)return toast('No route found.');
     dest=d;route=r;step=1;spoken={};offCount=0;follow=true;
+    if(!quiet)document.body.classList.remove('menu');
     drawRoute();trip();guide();openPane(null);
     if(!quiet)speak(`Let's go. About ${Math.round(r.duration/60)} minutes to ${d.name.split(',')[0]}`);
   }catch(e){toast('Route service did not answer. Try again.')}
@@ -170,9 +194,11 @@ function trip(left){
   const b=document.createElement('b');b.textContent=`${Math.max(1,Math.round(secs/60))} min · arrive ${clock(new Date(Date.now()+secs*1000))} (no live traffic)`;
   const n=document.createElement('div');n.className='note';n.textContent=dest.name;
   const x=document.createElement('button');x.textContent='End trip';x.onclick=endTrip;
-  t.append(b,n,x)
+  t.append(b,n,x);
+  $('eta').textContent=`${Math.max(1,Math.round(secs/60))} min · ${clock(new Date(Date.now()+secs*1000))}`;
+  document.body.classList.add('nav')
 }
-function endTrip(){route=dest=null;$('trip').style.display='none';$('turn').style.display='none';if(map&&map.getLayer('route')){map.removeLayer('route');map.removeSource('route')}}
+function endTrip(){document.body.classList.remove('nav','menu');route=dest=null;$('trip').style.display='none';$('turn').style.display='none';if(map&&map.getLayer('route')){map.removeLayer('route');map.removeSource('route')}}
 function guide(){
   if(!route||!pos)return;
   const steps=route.legs[0].steps,s=steps[Math.min(step,steps.length-1)];
@@ -293,6 +319,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();h
 
 new ResizeObserver(()=>{const h=$('sheet').offsetHeight;$('side').style.bottom=(h+10)+'px';$('side').style.display=h>innerHeight*.42?'none':'flex'}).observe($('sheet'));
 $('by').value=store.get('by','');$('by').onchange=()=>{store.set('by',$('by').value);store.set('warned30',null);bus()};
+$('bar').onclick=()=>document.body.classList.add('menu');
+$('back').onclick=()=>document.body.classList.remove('menu');
 initCar();initMap();bus();awake();setInterval(bus,15000);
 if(navigator.geolocation)navigator.geolocation.watchPosition(onPos,()=>toast('Location is blocked. Turn it on for this page.'),{enableHighAccuracy:true,maximumAge:2000});
 </script></body></html>
