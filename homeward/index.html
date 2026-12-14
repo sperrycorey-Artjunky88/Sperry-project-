@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Homeward</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
+<style>
+:root{--bg:#07090d;--card:#111620ee;--line:#232c3b;--txt:#eef3fb;--dim:#8d9bb0;--go:#3df0a8;--warn:#ffb03a;--bad:#ff5a6a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);font:16px/1.35 system-ui,-apple-system,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#0b0f16}
+button,input,textarea{font:inherit;color:inherit;background:#18202d;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+button{cursor:pointer;font-weight:600}
+button.go{background:var(--go);border-color:var(--go);color:#04140d}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px}
+#top{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 10px);display:flex;flex-direction:column;gap:8px;z-index:5}
+#turn{padding:16px 18px;display:none}
+#dist{font-size:40px;font-weight:800;color:var(--go);letter-spacing:-1px}
+#say{font-size:21px;font-weight:600}
+#chips{display:flex;gap:8px}
+.chip{padding:8px 13px;font-size:14px}
+#bus{flex:1}
+#bus b{display:block;font-size:22px}
+#bus.warn b{color:var(--warn)}#bus.bad b{color:var(--bad)}
+#side{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom) + 150px);display:flex;flex-direction:column;gap:8px;z-index:5}
+#side button{width:54px;height:54px;border-radius:50%;padding:0;font-size:22px;background:var(--card)}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:6;border-radius:26px 26px 0 0;padding:12px 12px calc(env(safe-area-inset-bottom) + 12px);max-height:72%;overflow:auto}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>input{flex:1;min-width:0}
+#tabs button{flex:1;padding:10px 4px;font-size:14px}
+#tabs button.on{border-color:var(--go);color:var(--go)}
+.pane{display:none;margin-top:4px}.pane.on{display:block}
+.note{color:var(--dim);font-size:13px;margin:6px 2px}
+.item{padding:10px 12px;border:1px solid var(--line);border-radius:14px;margin-bottom:8px}
+.item.warn{border-color:var(--warn)}
+label{display:flex;gap:10px;align-items:center;padding:9px 2px}
+label input{width:22px;height:22px;accent-color:var(--warn)}
+.num{display:flex;flex-direction:column;flex:1;font-size:12px;color:var(--dim)}
+.num input{width:100%;margin-top:4px;color:var(--txt)}
+.me{width:22px;height:22px;border-radius:50%;background:var(--go);border:4px solid #fff;box-shadow:0 0 0 10px #3df0a833}
+#toast{position:fixed;left:20px;right:20px;top:45%;text-align:center;padding:14px;z-index:9;display:none}
+</style></head><body>
+<div id="map"></div>
+<div id="top">
+  <div id="turn" class="card"><div id="dist"></div><div id="say"></div></div>
+  <div id="chips">
+    <div id="bus" class="card chip"><span>Home-by clock</span><b>Set home</b></div>
+    <div id="wx" class="card chip">Weather<br>waiting for GPS</div>
+  </div>
+</div>
+<div id="side">
+  <button id="mic" aria-label="Voice command">🎤</button>
+  <button id="mute" aria-label="Voice on or off">🔊</button>
+  <button id="me" aria-label="Follow me">◎</button>
+  <button id="music" aria-label="Open Spotify">🎵</button>
+</div>
+<div id="sheet" class="card">
+  <div class="row"><input id="q" placeholder="Where to? Address or place"><button id="find" class="go">Go</button></div>
+  <div id="trip" class="item" style="display:none"></div>
+  <div class="row" id="tabs">
+    <button data-p="quick">Quick</button><button data-p="car">My car</button><button data-p="job">Job text</button>
+  </div>
+  <div class="pane" id="quick">
+    <div class="row"><button id="home" style="flex:1">🏠 Head home</button><button id="shop" style="flex:1">🔧 Shop</button></div>
+    <div class="row"><button id="setHome" style="flex:1">Save as home</button><button id="setShop" style="flex:1">Save as shop</button></div>
+    <label>I need to be home by <input id="by" type="time" style="width:auto;height:auto"></label>
+    <div class="note">Search a place first, then save it. With nothing searched, Save uses where you are.</div>
+  </div>
+  <div class="pane" id="car">
+    <div id="tips"></div>
+    <div class="row">
+      <div class="num">Odometer<input id="odo" type="number" inputmode="numeric"></div>
+      <div class="num">Last oil change at<input id="oil" type="number" inputmode="numeric"></div>
+      <div class="num">Change every<input id="every" type="number" inputmode="numeric"></div>
+    </div>
+    <div id="issues"></div>
+    <input id="carNote" placeholder="Anything else wrong?" style="width:100%">
+  </div>
+  <div class="pane" id="job">
+    <textarea id="jobText" rows="4" style="width:100%" placeholder="Paste the job text here"></textarea>
+    <div class="row"><button id="jobGo" class="go" style="flex:1">Find the address</button></div>
+  </div>
+</div>
+<div id="toast" class="card"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('hw_'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('hw_'+k,JSON.stringify(v))}catch(e){}}};
+let pos=null,map,marker,follow=true,dest=null,route=null,step=0,spoken={},muted=false,lastReroute=0,homeSecs=null,lastHome=0,lastWx=0,offCount=0;
+
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',3500)}
+function speak(t){if(muted||!window.speechSynthesis)return;speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
+async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+const meters=(a,b)=>{const R=6371000,p=Math.PI/180,x=(b[0]-a[0])*p*Math.cos((a[1]+b[1])*p/2),y=(b[1]-a[1])*p;return Math.hypot(x,y)*R};
+const clock=d=>d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const nice=m=>m<305?Math.max(50,Math.round(m*3.281/50)*50)+' ft':(m/1609.34).toFixed(1)+' mi';
+
+function initMap(){
+  if(!window.maplibregl){toast('Map did not load. Check your signal.');return}
+  map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-94.7,38.97],zoom:10,pitch:50,attributionControl:{compact:true}});
+  map.on('dragstart',()=>follow=false);
+  map.on('load',drawRoute);
+}
+function drawRoute(){
+  if(!map||!route||!map.isStyleLoaded())return;
+  const data={type:'Feature',properties:{},geometry:route.geometry};
+  if(map.getSource('route'))return map.getSource('route').setData(data);
+  map.addSource('route',{type:'geojson',data});
+  map.addLayer({id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#3df0a8','line-width':9}});
+}
+
+function onPos(p){
+  const first=!pos;
+  pos=[p.coords.longitude,p.coords.latitude];
+  if(map){
+    if(!marker){const el=document.createElement('div');el.className='me';marker=new maplibregl.Marker({element:el}).setLngLat(pos).addTo(map)}
+    marker.setLngLat(pos);
+    if(follow){const o={center:pos,zoom:route?16:14,padding:{top:120,bottom:180,left:0,right:0}};if(p.coords.heading!=null&&p.coords.speed>2)o.bearing=p.coords.heading;map.easeTo(o)}
+  }
+  if(first||Date.now()-lastWx>6e5)weather();
+  if(first||Date.now()-lastHome>3e5)homeTime();
+  guide();
+}
+
+/* search and routing */
+async function search(text){
+  const near=pos?`&lon=${pos[0]}&lat=${pos[1]}`:'&lon=-94.7&lat=38.97';
+  const j=await getJSON(`https://photon.komoot.io/api/?limit=1&lang=en${near}&q=${encodeURIComponent(text)}`);
+  const f=j.features&&j.features[0];if(!f)return null;
+  const a=f.properties;
+  return{ll:f.geometry.coordinates,name:[a.name,[a.housenumber,a.street].filter(Boolean).join(' '),a.city,a.state].filter(Boolean).join(', ')}
+}
+async function osrm(from,to){
+  const j=await getJSON(`https://router.project-osrm.org/route/v1/driving/${from.join(',')};${to.join(',')}?overview=full&geometries=geojson&steps=true`);
+  return j.routes&&j.routes[0]
+}
+function phrase(s){
+  const m=s.maneuver,road=s.name?' on '+s.name:'',dir=m.modifier||'';
+  if(m.type==='arrive')return'You are there';
+  if(m.type==='depart')return'Head out'+road;
+  if(m.type==='roundabout'||m.type==='rotary')return`At the circle, take exit ${m.exit||1}${road}`;
+  if(m.type==='off ramp')return`Take the exit${dir.includes('left')?' on the left':''}${s.destinations?' toward '+s.destinations.split(',')[0]:road}`;
+  if(m.type==='on ramp')return'Take the ramp'+(s.ref?' to '+s.ref:road);
+  if(m.type==='merge')return'Merge'+road;
+  if(m.type==='fork')return`Stay ${dir.includes('left')?'left':'right'}${road}`;
+  if(dir==='uturn')return'Make a U-turn'+road;
+  if(dir==='straight'||!dir)return'Keep straight'+road;
+  return`Turn ${dir}${m.type==='end of road'?' at the end of the road':''}${road}`
+}
+async function goTo(d,quiet){
+  if(!pos){toast('Waiting for your location. Allow it when your phone asks.');return}
+  try{
+    const r=await osrm(pos,d.ll);if(!r)return toast('No route found.');
+    dest=d;route=r;step=1;spoken={};offCount=0;follow=true;
+    drawRoute();trip();guide();openPane(null);
+    if(!quiet)speak(`Let's go. About ${Math.round(r.duration/60)} minutes to ${d.name.split(',')[0]}`);
+  }catch(e){toast('Route service did not answer. Try again.')}
+}
+function trip(left){
+  const secs=left??route.duration,t=$('trip');
+  t.style.display='block';t.innerHTML='';
+  const b=document.createElement('b');b.textContent=`${Math.max(1,Math.round(secs/60))} min · arrive ${clock(new Date(Date.now()+secs*1000))} (no live traffic)`;
+  const n=document.createElement('div');n.className='note';n.textContent=dest.name;
+  const x=document.createElement('button');x.textContent='End trip';x.onclick=endTrip;
+  t.append(b,n,x)
+}
+function endTrip(){route=dest=null;$('trip').style.display='none';$('turn').style.display='none';if(map&&map.getLayer('route')){map.removeLayer('route');map.removeSource('route')}}
+function guide(){
+  if(!route||!pos)return;
+  const steps=route.legs[0].steps,s=steps[Math.min(step,steps.length-1)];
+  const d=meters(pos,s.maneuver.location);
+  $('turn').style.display='block';$('dist').textContent=nice(d);$('say').textContent=phrase(s);
+  if(d<800&&d>200&&!spoken[step+'a']){spoken[step+'a']=1;speak(`In ${nice(d).replace('ft','feet').replace('mi','miles')}, ${phrase(s)}`)}
+  if(d<90&&!spoken[step+'b']){spoken[step+'b']=1;speak(phrase(s))}
+  if(d<35){if(s.maneuver.type==='arrive'){speak('You made it');endTrip();return}step++}
+  trip(steps.slice(step).reduce((a,x)=>a+x.duration,0)+s.duration*0+(steps[step-1]?steps[step-1].duration*Math.min(1,d/(steps[step-1].distance||1)):0));
+  const line=route.geometry.coordinates;let best=1e9;
+  for(let i=1;i<line.length;i++)best=Math.min(best,segDist(pos,line[i-1],line[i]));
+  offCount=best>80?offCount+1:0;
+  if(offCount>=3&&Date.now()-lastReroute>15000){lastReroute=Date.now();speak('Rerouting');goTo(dest,true)}
+}
+function segDist(p,a,b){
+  const k=Math.cos(p[1]*Math.PI/180),ax=(a[0]-p[0])*k,ay=a[1]-p[1],dx=(b[0]-a[0])*k,dy=b[1]-a[1],l=dx*dx+dy*dy;
+  const t=l?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l)):0;
+  return Math.hypot(ax+t*dx,ay+t*dy)*111320
+}
+
+/* home-by clock on weekdays; the time is set by the user and stays on the device */
+async function homeTime(){
+  const h=store.get('home');if(!h||!pos)return bus();
+  lastHome=Date.now();
+  try{const r=await osrm(pos,h.ll);if(r)homeSecs=r.duration}catch(e){}
+  bus()
+}
+function bus(){
+  const el=$('bus'),label=el.querySelector('span'),big=el.querySelector('b'),now=new Date();
+  el.classList.remove('warn','bad');
+  const by=store.get('by','');
+  if(now.getDay()%6===0){label.textContent='Weekend';big.textContent='Clock off';return}
+  if(!by){label.textContent='Home-by clock';big.textContent='Set time in Quick';return}
+  if(!store.get('home')){label.textContent='Home-by clock';big.textContent='Set home';return}
+  if(homeSecs==null){label.textContent='Home-by clock';big.textContent='Checking…';return}
+  const due=new Date(now);const [hh,mm]=by.split(':').map(Number);due.setHours(hh,mm,0,0);
+  if(now-due>9e5){label.textContent='Home-by clock';big.textContent='Done for today';return}
+  const leave=new Date(due-homeSecs*1000),mins=Math.floor((leave-now)/60000);
+  label.textContent=`Leave by ${clock(leave)} · ${Math.round(homeSecs/60)} min drive`;
+  if(mins<0){big.textContent='Go now';el.classList.add('bad')}
+  else{big.textContent=mins>=60?`${Math.floor(mins/60)}h ${mins%60}m left`:`${mins} min left`;if(mins<=30)el.classList.add('warn')}
+  const key=now.toDateString();
+  if(mins<=30&&mins>=0&&store.get('warned30')!==key){store.set('warned30',key);speak('Thirty minutes until you need to roll. Start packing up.')}
+}
+
+async function weather(){
+  lastWx=Date.now();
+  const words=c=>c===0?'Clear':c<4?'Cloudy':c<50?'Fog':c<70?'Rain':c<80?'Snow':c<95?'Showers':'Storms';
+  try{
+    const j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${pos[1]}&longitude=${pos[0]}&current=temperature_2m,weather_code&hourly=precipitation_probability&forecast_hours=3&temperature_unit=fahrenheit`);
+    const rain=Math.max(...j.hourly.precipitation_probability);
+    $('wx').innerHTML=`${Math.round(j.current.temperature_2m)}° ${words(j.current.weather_code)}<br>Rain ${rain}%`;
+  }catch(e){lastWx=0;$('wx').textContent='Weather unavailable'}
+}
+
+/* car status */
+const ISSUES=[['tire','Leaky tire','Check that tire pressure before you roll.'],['light','Headlight out','Replace the bulb before driving in the dark.'],['engine','Check engine light','Get the code read. A blinking light means stop driving and get it looked at.'],['trans','Transmission slipping','Have a shop look soon. Go easy and skip long trips if it worsens.'],['needoil','Needs oil','Check the dipstick and top off before a long drive.'],['tread','Tires worn','Check tread depth and price a replacement.']];
+function tips(){
+  const c=store.get('car',{on:{},every:5000}),out=[];
+  if(c.on.tire){const s=c.tireSide?` (${c.tireSide})`:'';out.push(['Leaky tire'+s,ISSUES[0][2]])}
+  ISSUES.slice(1).forEach(i=>{if(c.on[i[0]])out.push([i[1],i[2]])});
+  if(c.odo&&c.oil&&c.every){const left=+c.oil+ +c.every-c.odo;out.push(left<=0?['Oil change overdue',`${-left} miles past due.`]:left<=500?['Oil change soon',`${left} miles to go.`]:['Oil is good',`${left} miles until the next change.`,1])}
+  const box=$('tips');box.innerHTML='';
+  if(!out.length)out.push(['Nothing flagged','Check anything below that is wrong, and add your mileage for oil reminders.',1]);
+  out.forEach(([t,d,ok])=>{const e=document.createElement('div');e.className='item'+(ok?'':' warn');const b=document.createElement('b');b.textContent=t;const s=document.createElement('div');s.textContent=d;e.append(b,s);box.append(e)});
+  const n=out.filter(x=>!x[2]).length;document.querySelector('[data-p=car]').textContent=n?`My car (${n})`:'My car'
+}
+function initCar(){
+  const c=store.get('car',{on:{},every:5000});
+  ISSUES.forEach(([k,name])=>{
+    const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.checked=!!c.on[k];l.append(i,name);
+    i.onchange=()=>{const v=store.get('car',c);v.on[k]=i.checked;store.set('car',v);tips()};
+    $('issues').append(l);
+    if(k==='tire'){const s=document.createElement('input');s.placeholder='Which tire? (front right…)';s.style.cssText='width:100%;margin-bottom:6px';s.value=c.tireSide||'';s.oninput=()=>{const v=store.get('car',c);v.tireSide=s.value;store.set('car',v);tips()};$('issues').append(s)}
+  });
+  [['odo','odo'],['oil','oil'],['every','every'],['carNote','note']].forEach(([id,k])=>{$(id).value=c[k]||'';$(id).oninput=()=>{const v=store.get('car',c);v[k]=$(id).value;store.set('car',v);tips()}});
+  tips()
+}
+
+/* controls */
+function openPane(name){document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===name));document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.p===name))}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>openPane(b.classList.contains('on')?null:b.dataset.p));
+let found=null;
+async function find(text){
+  if(!text.trim())return;
+  try{const d=await search(text);if(!d)return toast('Could not find that. Add the city.');found=d;$('q').value=d.name;goTo(d)}catch(e){toast('Search did not answer. Try again.')}
+}
+$('find').onclick=()=>find($('q').value);
+$('q').onkeydown=e=>{if(e.key==='Enter'){e.target.blur();find(e.target.value)}};
+$('q').oninput=()=>found=null;
+function save(k){const d=found||(pos&&{ll:pos,name:'Saved '+k});if(!d)return toast('No location yet.');store.set(k,d);toast(`Saved as ${k}: ${d.name}`);if(k==='home'){homeSecs=null;homeTime()}}
+$('setHome').onclick=()=>save('home');$('setShop').onclick=()=>save('shop');
+function quick(k){const d=store.get(k);d?goTo(d):toast(`Save your ${k} first.`)}
+$('home').onclick=()=>quick('home');$('shop').onclick=()=>quick('shop');
+$('jobGo').onclick=()=>{
+  const t=$('jobText').value;
+  const m=t.match(/\d{2,6}\s+[A-Za-z0-9 .'-]*?\b(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Blvd|Ln|Lane|Ct|Court|Way|Pkwy|Parkway|Ter|Terrace|Cir|Circle|Pl|Place|Hwy)\b\.?(?:[ ,]+[A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)?,? ?(?:KS|MO|Kansas|Missouri)\b(?: \d{5})?)?/i);
+  if(!m)return toast('No street address found. Type it in the search box.');
+  $('q').value=m[0];find(m[0])
+};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊';if(muted&&window.speechSynthesis)speechSynthesis.cancel()};
+$('me').onclick=()=>{follow=true;if(pos&&map)map.easeTo({center:pos,zoom:route?16:14})};
+$('music').onclick=()=>window.open('https://open.spotify.com/','_blank');
+$('mic').onclick=()=>{
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!R)return toast('This browser has no voice commands.');
+  const r=new R();r.lang='en-US';toast('Listening…');
+  r.onresult=e=>{const t=e.results[0][0].transcript.toLowerCase();
+    if(/\bhome\b/.test(t))quick('home');else if(/\bshop\b/.test(t))quick('shop');
+    else if(/music|spotify/.test(t))$('music').click();
+    else if(/end|stop|cancel/.test(t))endTrip();
+    else if(/car/.test(t))openPane('car');
+    else find(t.replace(/^(take me to|navigate to|go to|drive to)\s+/,''))};
+  r.onerror=()=>toast('Did not catch that.');r.start()
+};
+async function awake(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();homeTime()}});
+
+new ResizeObserver(()=>{const h=$('sheet').offsetHeight;$('side').style.bottom=(h+10)+'px';$('side').style.display=h>innerHeight*.42?'none':'flex'}).observe($('sheet'));
+$('by').value=store.get('by','');$('by').onchange=()=>{store.set('by',$('by').value);store.set('warned30',null);bus()};
+initCar();initMap();bus();awake();setInterval(bus,15000);
+if(navigator.geolocation)navigator.geolocation.watchPosition(onPos,()=>toast('Location is blocked. Turn it on for this page.'),{enableHighAccuracy:true,maximumAge:2000});
+</script></body></html>
